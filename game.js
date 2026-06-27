@@ -124,6 +124,7 @@ class Asteroid {
 // ── Ship ──────────────────────────────────────────────────────────────────────
 class Ship {
   constructor() {
+    this.tripleShot = 0;
     this.reset();
   }
 
@@ -144,6 +145,7 @@ class Ship {
     if (this.dead) return;
     if (this.invincible > 0) this.invincible -= dt;
     if (this.shootCooldown > 0) this.shootCooldown -= dt;
+    if (this.tripleShot > 0) this.tripleShot -= dt;
 
     const ROT = 3.5; // rad/s
     const THRUST = 260; // px/s²
@@ -170,6 +172,14 @@ class Ship {
     const NOSE = 21;
     const ox = this.x + Math.cos(this.angle) * NOSE;
     const oy = this.y + Math.sin(this.angle) * NOSE;
+    if (this.tripleShot > 0) {
+      const SPREAD = 0.18;
+      return [
+        new Bullet(ox, oy, this.angle - SPREAD),
+        new Bullet(ox, oy, this.angle),
+        new Bullet(ox, oy, this.angle + SPREAD),
+      ];
+    }
     return [new Bullet(ox, oy, this.angle)];
   }
 
@@ -241,11 +251,60 @@ class Particle {
   }
 }
 
+// ── PowerUp ───────────────────────────────────────────────────────────────────
+class PowerUp {
+  constructor(x, y) {
+    this.x = x;
+    this.y = y;
+    this.radius = 14;
+    this.ttl = 8;
+    this.rot = 0;
+    this.rotSpeed = 1.8;
+    this.dead = false;
+  }
+
+  update(dt) {
+    this.rot += this.rotSpeed * dt;
+    this.ttl -= dt;
+    if (this.ttl <= 0) this.dead = true;
+  }
+
+  draw() {
+    // Parpadeo en el último 1.5 s
+    if (this.ttl < 1.5 && Math.floor(this.ttl * 8) % 2 === 0) return;
+
+    ctx.save();
+    ctx.translate(this.x, this.y);
+    ctx.rotate(this.rot);
+    ctx.strokeStyle = '#0ff';
+    ctx.lineWidth = 1.5;
+    ctx.lineJoin = 'round';
+
+    // Ícono: tres líneas en abanico (disparo triple)
+    const SPREAD = 0.32;
+    const LEN = 12;
+    for (const angle of [-SPREAD, 0, SPREAD]) {
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(Math.cos(angle) * LEN, Math.sin(angle) * LEN);
+      ctx.stroke();
+    }
+
+    // Círculo exterior
+    ctx.beginPath();
+    ctx.arc(0, 0, this.radius, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.restore();
+  }
+}
+
 // ── Estado del juego ──────────────────────────────────────────────────────────
-let ship, bullets, asteroids, particles;
+let ship, bullets, asteroids, particles, powerups;
 let score, lives, level;
 let state; // 'playing' | 'dead' | 'gameover'
 let deadTimer;
+let powerUpSpawned;
 
 function spawnAsteroids(count) {
   const SAFE_DIST = 130;
@@ -264,10 +323,12 @@ function initGame() {
   bullets = [];
   asteroids = [];
   particles = [];
+  powerups = [];
   score = 0;
   lives = 3;
   level = 1;
-  state = "playing";
+  state = 'playing';
+  powerUpSpawned = false;
   spawnAsteroids(4);
 }
 
@@ -275,6 +336,8 @@ function nextLevel() {
   level++;
   bullets = [];
   particles = [];
+  powerups = [];
+  powerUpSpawned = false;
   ship.reset();
   spawnAsteroids(3 + level);
 }
@@ -339,11 +402,28 @@ function update(dt) {
         score += POINTS[a.size];
         explode(a.x, a.y, a.size * 5);
         newAsteroids.push(...a.split());
+        // Soltar power-up (una vez por partida, 15 % de probabilidad)
+        if (!powerUpSpawned && Math.random() < 0.15) {
+          powerups.push(new PowerUp(a.x, a.y));
+          powerUpSpawned = true;
+        }
       }
     }
   }
   asteroids = asteroids.filter((a) => !a.dead).concat(newAsteroids);
   bullets = bullets.filter((b) => !b.dead);
+
+  // PowerUps: actualizar y colisión con nave
+  powerups.forEach((p) => p.update(dt));
+  if (!ship.dead) {
+    for (const p of powerups) {
+      if (!p.dead && dist(ship, p) < ship.radius + p.radius) {
+        ship.tripleShot = 8;
+        p.dead = true;
+      }
+    }
+  }
+  powerups = powerups.filter((p) => !p.dead);
 
   // Nave vs asteroide
   if (ship.invincible <= 0) {
@@ -388,6 +468,14 @@ function drawHUD() {
   ctx.fillText(`NIVEL ${level}`, W / 2, 26);
 
   for (let i = 0; i < lives; i++) drawLifeIcon(W - 16 - i * 22, 18);
+
+  // Indicador de triple shot activo
+  if (ship.tripleShot > 0) {
+    ctx.fillStyle = '#0ff';
+    ctx.font = '13px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(`TRIPLE  ${Math.ceil(ship.tripleShot)}s`, W / 2, H - 14);
+  }
 }
 
 function drawOverlay(title, sub) {
@@ -406,6 +494,7 @@ function draw() {
 
   particles.forEach((p) => p.draw());
   asteroids.forEach((a) => a.draw());
+  powerups.forEach((p) => p.draw());
   bullets.forEach((b) => b.draw());
   ship.draw();
 
