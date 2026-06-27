@@ -15,6 +15,17 @@ function pressed(code) {
   return val;
 }
 
+window.addEventListener('keydown', (e) => {
+  keys[e.code] = true;
+  justPressed[e.code] = true;
+  if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) {
+    e.preventDefault();
+  }
+});
+window.addEventListener('keyup', (e) => {
+  keys[e.code] = false;
+});
+
 // ── Utils ─────────────────────────────────────────────────────────────────────
 const wrap = (v, max) => ((v % max) + max) % max;
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
